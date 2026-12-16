@@ -1,0 +1,138 @@
+name: Approve Community Server Issue
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  approve:
+    if: github.event.label.name == 'approved'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse, validate, and add server to community-servers.json
+        id: add_server
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - << 'EOF'
+          import json, os, re, sys, uuid
+
+          body = os.environ.get("ISSUE_BODY", "") or ""
+
+          # Extract JSON from fenced code block first, else fallback to first {...} or [...]
+          m = re.search(r"```(?:json)?\s*([\s\S]*?)```", body, re.IGNORECASE)
+          raw = m.group(1).strip() if m else ""
+          if not raw:
+              m2 = re.search(r"(\{[\s\S]*\}|\[[\s\S]*\])", body)
+              raw = m2.group(1).strip() if m2 else ""
+
+          def fail(msg):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write("ok=false\n")
+                  out.write(f"error={msg.replace(chr(10), ' ')}\n")
+              sys.exit(0)
+
+          if not raw:
+              fail("No JSON block found in the issue body.")
+
+          try:
+              parsed = json.loads(raw)
+          except Exception as e:
+              fail(f"Invalid JSON: {e}")
+
+          entries = parsed if isinstance(parsed, list) else [parsed]
+          if not entries:
+              fail("JSON array is empty.")
+
+          added_names = []
+          for idx, item in enumerate(entries):
+              if not isinstance(item, dict):
+                  fail(f"Entry {idx} must be a JSON object.")
+              name = item.get("Name") or item.get("name")
+              if not name:
+                  fail(f"Entry {idx} is missing 'Name'.")
+              locked = bool(item.get("Locked", item.get("locked", False)))
+              if locked:
+                  payload = item.get("Payload") or item.get("payload") or ""
+                  if not payload.startswith("BNLOCK1:"):
+                      fail(f"Entry '{name}' is locked but Payload does not start with BNLOCK1:.")
+              else:
+                  link = item.get("Link") or item.get("link") or ""
+                  if "://" not in link:
+                      fail(f"Entry '{name}' is unlocked but missing a valid Link.")
+              if not (item.get("Id") or item.get("id")):
+                  item["Id"] = uuid.uuid4().hex[:12]
+              added_names.append(str(name))
+
+          path = "community-servers.json"
+          try:
+              with open(path, "r", encoding="utf-8") as f:
+                  existing = json.load(f)
+              if not isinstance(existing, list):
+                  existing = []
+          except Exception:
+              existing = []
+
+          for item in entries:
+              item_id = item.get("Id") or item.get("id")
+              replaced = False
+              for i, ex in enumerate(existing):
+                  ex_id = ex.get("Id") or ex.get("id")
+                  if item_id and ex_id and ex_id == item_id:
+                      existing[i] = item
+                      replaced = True
+                      break
+              if not replaced:
+                  existing.append(item)
+
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump(existing, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("ok=true\n")
+              out.write(f"names={', '.join(added_names)}\n")
+          EOF
+
+      - name: Handle validation failure
+        if: steps.add_server.outputs.ok != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ERR_MSG: ${{ steps.add_server.outputs.error }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body "❌ Could not add server automatically: \`$ERR_MSG\`"
+          gh issue edit "$ISSUE_NUMBER" --remove-label "approved"
+          exit 1
+
+      - name: Commit and push updated community-servers.json
+        if: steps.add_server.outputs.ok == 'true'
+        env:
+          NAMES: ${{ steps.add_server.outputs.names }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add community-servers.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Add community server: $NAMES (#$ISSUE_NUMBER)"
+            git push
+          fi
+
+      - name: Comment and close issue
+        if: steps.add_server.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          NAMES: ${{ steps.add_server.outputs.names }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body "✅ Added **$NAMES** to \`community-servers.json\`! It will appear in BlackNet's Community tab within ~1-2 minutes."
+          gh issue close "$ISSUE_NUMBER" --reason completed

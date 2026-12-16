@@ -1,0 +1,124 @@
+name: Validate & Health-Check Community Servers
+
+on:
+  push:
+    paths:
+      - 'community-servers.json'
+  pull_request:
+    paths:
+      - 'community-servers.json'
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate community-servers.json schema
+        run: |
+          python3 - << 'EOF'
+          import json
+          with open("community-servers.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          assert isinstance(data, list), "Root must be a JSON array"
+          for i, item in enumerate(data):
+              assert isinstance(item, dict), f"Entry {i} must be an object"
+              assert item.get("Name") or item.get("name"), f"Entry {i} missing Name"
+              locked = item.get("Locked", item.get("locked", False))
+              if locked:
+                  payload = item.get("Payload") or item.get("payload") or ""
+                  assert payload.startswith("BNLOCK1:"), f"Entry {i} locked payload must start with BNLOCK1:"
+              else:
+                  link = item.get("Link") or item.get("link") or ""
+                  assert "://" in link, f"Entry {i} unlocked entry must include a valid Link"
+          print(f"OK: {len(data)} community server(s) validated.")
+          EOF
+
+      - name: Health-check & auto-clean dead servers (24h+ offline)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          python3 -m pip install --quiet cryptography
+          python3 - << 'EOF'
+          import base64, hashlib, json, socket, urllib.parse
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+          KEY = hashlib.sha256(b"BlackNet::Community::LockedConfig::v1::BlackHatLK").digest()
+
+          def extract_host_port(item):
+              locked = item.get("Locked", item.get("locked", False))
+              if locked:
+                  token = item.get("Payload") or item.get("payload") or ""
+                  raw = base64.b64decode(token[8:])
+                  nonce, tag, ct = raw[:12], raw[12:28], raw[28:]
+                  plain = AESGCM(KEY).decrypt(nonce, ct + tag, None).decode("utf-8")
+                  node = json.loads(plain)
+                  return node.get("server", ""), int(node.get("server_port", 0))
+              link = item.get("Link") or item.get("link") or ""
+              if link.lower().startswith("vmess://"):
+                  b64 = link[8:].strip()
+                  b64 += "=" * (-len(b64) % 4)
+                  j = json.loads(base64.b64decode(b64).decode("utf-8"))
+                  return j.get("add", ""), int(j.get("port", 0))
+              u = urllib.parse.urlparse(link)
+              return u.hostname or "", u.port or 443
+
+          def tcp_alive(host, port):
+              if not host or port <= 0:
+                  return False
+              for _ in range(2):
+                  try:
+                      with socket.create_connection((host, port), timeout=4):
+                          return True
+                  except Exception:
+                      pass
+              return False
+
+          with open("community-servers.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+
+          kept = []
+          removed = []
+          for item in data:
+              name = item.get("Name") or item.get("name") or "Unknown"
+              try:
+                  host, port = extract_host_port(item)
+                  alive = tcp_alive(host, port)
+              except Exception:
+                  alive = False
+
+              if alive:
+                  item.pop("_failCount", None)
+                  kept.append(item)
+                  print(f"[ALIVE] {name}")
+              else:
+                  fails = int(item.get("_failCount", 0)) + 1
+                  if fails >= 4:  # 4 x 6h = 24 hours continuously offline
+                      removed.append(name)
+                      print(f"[REMOVED] {name} (offline for 24h+)")
+                  else:
+                      item["_failCount"] = fails
+                      kept.append(item)
+                      print(f"[WARN] {name} offline ({fails}/4)")
+
+          with open("community-servers.json", "w", encoding="utf-8") as f:
+              json.dump(kept, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          print(f"Health check done: {len(kept)} kept, {len(removed)} removed.")
+          EOF
+
+      - name: Commit updated community-servers.json
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add community-servers.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Auto-update community server health status"
+            git push
+          fi
