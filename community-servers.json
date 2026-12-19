@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "Name": "Premium Server 15 Days",
+    "CountryCode": "SG",
+    "Donor": "@ShaneSilva",
+    "Locked": false,
+    "Link": "trojan://7nkz06vclzwcfvnv@v2r.knadylk.cfd:443?alpn=h2%2Chttp%2F1.1&fp=chrome&host=v2r.knadylk.cfd&path=%2F&security=tls&sni=v2r.knadylk.cfd&type=ws#Trojan%20%F0%9F%8C%B4-BlackNetPremiumServer",
+    "Id": "6a640286ce5a"
+  }
+]
