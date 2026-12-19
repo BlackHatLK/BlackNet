@@ -6,5 +6,20 @@
     "Locked": false,
     "Link": "trojan://7nkz06vclzwcfvnv@v2r.knadylk.cfd:443?alpn=h2%2Chttp%2F1.1&fp=chrome&host=v2r.knadylk.cfd&path=%2F&security=tls&sni=v2r.knadylk.cfd&type=ws#Trojan%20%F0%9F%8C%B4-BlackNetPremiumServer",
     "Id": "6a640286ce5a"
+  },
+  {
+    "Id": "a7062134",
+    "Name": "PrimeLine Free - 724 Zoom",
+    "Protocol": "VLESS",
+    "Country": "SG",
+    "Donor": "Community",
+    "Locked": true,
+    "AllowSniEdit": true,
+    "BlockTorrent": true,
+    "Sni": "aka.ms",
+    "Tags": "",
+    "Note": "",
+    "Link": "",
+    "Payload": "BNLOCK1:CDGaLZbI1cSs81UEmiSCf4U+W02o6WVwlbjjAcG7nJg2TLwQQWQZ8GIhcqpzEnh+bpmEKGpimozGMVpDniA+JOjomCwPJypHY1/KhXz8ajYSbeCym0kPkM9XoxLQPGNwGaYS/WXgWQdoV3HQsE28RQxXR4QzwvtWb/VGRISBCVWvHF/Pf0GOVvYAKlMUFuNtou5EDMX9mDJtHdQA7yGgfbzcyzBY9wOIOnCMt1YtB40G5jqiolEcDHchitIsNSxYv7OLmrYEFCfB6rLOe9w1UuxzHaFY7tCelS7Nwzymd/bDeVrxUtncG956uL3ILGunmVU9kvEsVjrINOj1FnwSZYfSOor2m/7axnVDNkj6tUux7jQdC39Brw9axm7OGEHJSV8x2H/hnxE8n6zLpDTLsTpyUx315hI1Z13zHQ=="
   }
 ]
